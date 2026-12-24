@@ -2,6 +2,7 @@ import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { env } from '../config/env.js';
 import { callAIService } from './aiClient.js';
+import { embedAndStoreMemory } from './embeddingHelper.js';
 import { prisma } from './prisma.js';
 
 const QUEUE_NAME = 'experiment-runs';
@@ -82,15 +83,13 @@ export async function executeExperimentNow(experimentId: string): Promise<void> 
         },
       });
 
-      await prisma.userMemory.create({
-        data: {
-          syntheticUserId: outcome.syntheticUserId,
-          memoryType: 'EPISODIC',
-          content: outcome.newMemory,
-          sourceType: 'experiment',
-          sourceId: experiment.id,
-          importance: 0.8,
-        },
+      await embedAndStoreMemory({
+        syntheticUserId: outcome.syntheticUserId,
+        memoryType: 'EPISODIC',
+        content: outcome.newMemory,
+        sourceType: 'experiment',
+        sourceId: experiment.id,
+        importance: 0.8,
       });
     }
 

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { callAIService } from '../lib/aiClient.js';
 import { recordAuditLog } from '../lib/audit.js';
+import { embedAndStoreMemory } from '../lib/embeddingHelper.js';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth, requireRole, verifyProjectAccess } from '../middleware/auth.js';
 import { AppError } from '../middleware/error.js';
@@ -204,6 +205,82 @@ router.patch(
   }
 );
 
+router.post(
+  '/synthetic-users/:id/regenerate',
+  requireRole('OWNER', 'ADMIN', 'RESEARCHER'),
+  async (req, res, next) => {
+    try {
+      const existing = await prisma.syntheticUser.findUnique({
+        where: { id: String(req.params.id) },
+        include: { segment: true },
+      });
+      if (!existing) throw new AppError('Synthetic user not found', 404, 'NOT_FOUND');
+      const project = await verifyProjectAccess(existing.projectId, req.auth!.organizationId);
+
+      const [products, objectives] = await Promise.all([
+        prisma.product.findMany({ where: { projectId: project.id } }),
+        prisma.researchObjective.findMany({ where: { projectId: project.id } }),
+      ]);
+
+      const productContext = [
+        project.description || '',
+        ...products.map((p) => `${p.name}: ${p.description}`),
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const aiRes = await callAIService<{
+        profiles: Array<Record<string, any>>;
+        model_used: string;
+        is_mock: boolean;
+        latency_ms: number;
+      }>('/agents/generate-users', {
+        project_name: project.name,
+        product_description: productContext,
+        target_audience: project.targetAudience || '',
+        research_objectives: objectives.map((o) => `${o.title}: ${o.description}`),
+        segment_name: existing.segment?.name || 'General',
+        segment_description: existing.segment?.description || '',
+        count: 1,
+        existing_codes: [existing.simulationCode],
+        existing_summaries: [`${existing.simulationCode} (${existing.occupation}, ${existing.spendingHabits})`],
+      });
+
+      const p = aiRes.profiles[0];
+      if (!p) throw new AppError('AI service returned no profile', 502, 'AI_SERVICE_ERROR');
+
+      const updated = await prisma.syntheticUser.update({
+        where: { id: existing.id },
+        data: {
+          displayName: p.display_name,
+          ageGroup: p.age_group,
+          location: p.location,
+          occupation: p.occupation,
+          incomeRange: p.income_range ?? null,
+          techFamiliarity: p.tech_familiarity,
+          spendingHabits: p.spending_habits,
+          personalityTraits: p.personality_traits ?? {},
+          preferences: p.preferences ?? {},
+          goals: p.goals ?? [],
+          frustrations: p.frustrations ?? [],
+          decisionPatterns: p.decision_patterns,
+          brandPreferences: p.brand_preferences ?? [],
+          purchaseMotivations: p.purchase_motivations ?? [],
+          behavioralConstraints: p.behavioral_constraints ?? [],
+          aiAssumptions: p.ai_assumptions ?? {},
+          generationModel: aiRes.model_used,
+          isMock: aiRes.is_mock,
+        },
+        include: { segment: true },
+      });
+
+      res.json({ syntheticUser: updated, isMock: aiRes.is_mock });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 router.delete(
   '/synthetic-users/:id',
   requireRole('OWNER', 'ADMIN', 'RESEARCHER'),
@@ -253,27 +330,33 @@ router.post(
       });
       const data = schema.parse(req.body);
 
-      let embedding: number[] = [];
-      try {
-        const embRes = await callAIService<{ embedding: number[] }>('/memories/embed', {
-          content: data.content,
-        });
-        embedding = embRes.embedding;
-      } catch {
-        embedding = [];
-      }
-
-      const memory = await prisma.userMemory.create({
-        data: {
-          syntheticUserId: user.id,
-          memoryType: data.memoryType,
-          content: data.content,
-          sourceType: 'manual_researcher_note',
-          importance: data.importance,
-          embeddingVector: embedding,
-        },
+      const memory = await embedAndStoreMemory({
+        syntheticUserId: user.id,
+        memoryType: data.memoryType,
+        content: data.content,
+        sourceType: 'manual_researcher_note',
+        importance: data.importance,
       });
       res.status(201).json({ memory });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.delete(
+  '/memories/:memoryId',
+  requireRole('OWNER', 'ADMIN', 'RESEARCHER'),
+  async (req, res, next) => {
+    try {
+      const mem = await prisma.userMemory.findUnique({
+        where: { id: String(req.params.memoryId) },
+        include: { syntheticUser: { select: { projectId: true } } },
+      });
+      if (!mem) throw new AppError('Memory not found', 404, 'NOT_FOUND');
+      await verifyProjectAccess(mem.syntheticUser.projectId, req.auth!.organizationId);
+      await prisma.userMemory.delete({ where: { id: mem.id } });
+      res.status(204).send();
     } catch (err) {
       next(err);
     }

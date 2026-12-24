@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { callAIService } from '../lib/aiClient.js';
+import { embedAndStoreMemory } from '../lib/embeddingHelper.js';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth, requireRole, verifyProjectAccess } from '../middleware/auth.js';
 import { AppError } from '../middleware/error.js';
@@ -62,6 +63,117 @@ router.post(
       });
 
       res.status(201).json({ session });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/projects/:projectId/interviews/batch-segment',
+  requireRole('OWNER', 'ADMIN', 'RESEARCHER'),
+  async (req, res, next) => {
+    try {
+      const project = await verifyProjectAccess(String(req.params.projectId), req.auth!.organizationId);
+      const schema = z.object({
+        segmentId: z.string().uuid().optional(),
+        topic: z.string().min(2).max(300),
+        objectives: z.array(z.string()).default([]),
+        maxUsers: z.number().int().min(1).max(20).default(5),
+      });
+      const data = schema.parse(req.body);
+
+      const users = await prisma.syntheticUser.findMany({
+        where: {
+          projectId: project.id,
+          ...(data.segmentId ? { segmentId: data.segmentId } : {}),
+        },
+        take: data.maxUsers,
+      });
+
+      if (users.length === 0) {
+        throw new AppError('No synthetic users found for the selected segment', 400, 'NO_USERS');
+      }
+
+      const products = await prisma.product.findMany({ where: { projectId: project.id } });
+      const productContext = [
+        project.description || '',
+        ...products.map((p) => `${p.name}: ${p.description}`),
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const createdSessions = [];
+      for (const user of users) {
+        const session = await prisma.interviewSession.create({
+          data: {
+            projectId: project.id,
+            syntheticUserId: user.id,
+            topic: data.topic,
+            objectives: data.objectives,
+            status: 'RUNNING',
+          },
+        });
+
+        const memories = await prisma.userMemory.findMany({
+          where: { syntheticUserId: user.id },
+          orderBy: { createdAt: 'desc' },
+          take: 5,
+        });
+
+        const aiTurn = await callAIService<{
+          question: string;
+          follow_up_reason: string;
+          answer: string;
+          sentiment: string;
+          extracted_themes: string[];
+          new_memory_content: string;
+          new_memory_type: 'SHORT_TERM' | 'LONG_TERM' | 'PREFERENCE' | 'EPISODIC';
+          model_used: string;
+          is_mock: boolean;
+          latency_ms: number;
+        }>('/agents/interview/turn', {
+          topic: data.topic,
+          objectives: data.objectives,
+          product_context: productContext,
+          persona: user,
+          relevant_memories: memories,
+          history: [],
+          interviewer_prompt: null,
+          auto_generate_question: true,
+        });
+
+        await prisma.interviewMessage.createMany({
+          data: [
+            {
+              sessionId: session.id,
+              role: 'interviewer',
+              content: aiTurn.question,
+              followUpReason: aiTurn.follow_up_reason,
+            },
+            {
+              sessionId: session.id,
+              role: 'synthetic_user',
+              content: aiTurn.answer,
+              sentiment: aiTurn.sentiment,
+              extractedThemes: aiTurn.extracted_themes,
+            },
+          ],
+        });
+
+        await embedAndStoreMemory({
+          syntheticUserId: user.id,
+          memoryType: aiTurn.new_memory_type,
+          content: aiTurn.new_memory_content,
+          sourceType: 'interview',
+          sourceId: session.id,
+          importance: 0.75,
+        });
+
+        createdSessions.push(session);
+      }
+
+      res.status(201).json({ sessions: createdSessions, count: createdSessions.length });
     } catch (err) {
       next(err);
     }
@@ -280,15 +392,13 @@ router.post(
         },
       });
 
-      await prisma.userMemory.create({
-        data: {
-          syntheticUserId: session.syntheticUserId,
-          memoryType: 'LONG_TERM',
-          content: analysis.key_preference_memory,
-          sourceType: 'interview_summary',
-          sourceId: session.id,
-          importance: 0.9,
-        },
+      await embedAndStoreMemory({
+        syntheticUserId: session.syntheticUserId,
+        memoryType: 'LONG_TERM',
+        content: analysis.key_preference_memory,
+        sourceType: 'interview_summary',
+        sourceId: session.id,
+        importance: 0.9,
       });
 
       res.json({ session: updated, isMock: analysis.is_mock });

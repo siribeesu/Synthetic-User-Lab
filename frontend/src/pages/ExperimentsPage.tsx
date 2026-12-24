@@ -15,21 +15,26 @@ const EXPERIMENT_TYPES = [
 export function ExperimentsPage() {
   const { activeProjectId } = useAuth();
   const [experiments, setExperiments] = useState<any[]>([]);
+  const [segments, setSegments] = useState<any[]>([]);
   const [activeExp, setActiveExp] = useState<any>(null);
   const [name, setName] = useState('');
   const [type, setType] = useState('PRICING');
   const [hypothesis, setHypothesis] = useState('');
   const [sampleSize, setSampleSize] = useState(5);
+  const [segmentId, setSegmentId] = useState('');
+  const [configText, setConfigText] = useState('{"variantA": "$29/mo", "variantB": "$49/mo"}');
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
   const loadExperiments = async () => {
     if (!activeProjectId) return;
     try {
-      const res = await apiRequest<{ experiments: any[] }>(
-        `/projects/${activeProjectId}/experiments`
-      );
-      setExperiments(res.experiments);
+      const [eRes, sRes] = await Promise.all([
+        apiRequest<{ experiments: any[] }>(`/projects/${activeProjectId}/experiments`),
+        apiRequest<{ segments: any[] }>(`/projects/${activeProjectId}/segments`),
+      ]);
+      setExperiments(eRes.experiments);
+      setSegments(sRes.segments);
     } catch (err: any) {
       setError(err.message);
     }
@@ -51,11 +56,22 @@ export function ExperimentsPage() {
     setError(null);
     setInfo(null);
     try {
+      let parsedConfig: Record<string, unknown> = {};
+      if (configText.trim()) {
+        parsedConfig = JSON.parse(configText);
+      }
       const res = await apiRequest<{ experiment: any }>(
         `/projects/${activeProjectId}/experiments`,
         {
           method: 'POST',
-          body: JSON.stringify({ name, type, hypothesis, sampleSize }),
+          body: JSON.stringify({
+            name,
+            type,
+            hypothesis,
+            sampleSize,
+            segmentId: segmentId || undefined,
+            configuration: parsedConfig,
+          }),
         }
       );
       setName('');
@@ -134,6 +150,24 @@ export function ExperimentsPage() {
                   onChange={(e) => setSampleSize(Number(e.target.value))}
                 />
               </div>
+            </div>
+            <div className="form-group">
+              <label className="form-label">Target Segment (Optional)</label>
+              <select className="select" value={segmentId} onChange={(e) => setSegmentId(e.target.value)}>
+                <option value="">All Project Synthetic Users</option>
+                {segments.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+            </div>
+            <div className="form-group">
+              <label className="form-label">Configuration JSON (Variants / Pricing / Features)</label>
+              <textarea
+                className="textarea"
+                rows={2}
+                value={configText}
+                onChange={(e) => setConfigText(e.target.value)}
+              />
             </div>
             <div className="form-group">
               <label className="form-label">Research Hypothesis</label>

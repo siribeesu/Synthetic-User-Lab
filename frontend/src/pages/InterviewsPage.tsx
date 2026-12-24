@@ -5,9 +5,12 @@ import { apiRequest, getDownloadUrl, getToken } from '../lib/api';
 export function InterviewsPage() {
   const { activeProjectId } = useAuth();
   const [users, setUsers] = useState<any[]>([]);
+  const [segments, setSegments] = useState<any[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
   const [activeSession, setActiveSession] = useState<any>(null);
   const [selectedUserId, setSelectedUserId] = useState('');
+  const [selectedSegmentId, setSelectedSegmentId] = useState('');
+  const [batchTopic, setBatchTopic] = useState('');
   const [topic, setTopic] = useState('');
   const [prompt, setPrompt] = useState('');
   const [busy, setBusy] = useState(false);
@@ -16,11 +19,13 @@ export function InterviewsPage() {
   const loadData = async () => {
     if (!activeProjectId) return;
     try {
-      const [uRes, iRes] = await Promise.all([
+      const [uRes, sRes, iRes] = await Promise.all([
         apiRequest<{ syntheticUsers: any[] }>(`/projects/${activeProjectId}/synthetic-users`),
+        apiRequest<{ segments: any[] }>(`/projects/${activeProjectId}/segments`),
         apiRequest<{ sessions: any[] }>(`/projects/${activeProjectId}/interviews`),
       ]);
       setUsers(uRes.syntheticUsers);
+      setSegments(sRes.segments);
       setSessions(iRes.sessions);
       if (uRes.syntheticUsers.length > 0 && !selectedUserId) {
         setSelectedUserId(uRes.syntheticUsers[0].id);
@@ -61,6 +66,29 @@ export function InterviewsPage() {
       await loadData();
     } catch (err: any) {
       setError(err.message);
+    }
+  };
+
+  const handleBatchSegment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeProjectId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiRequest(`/projects/${activeProjectId}/interviews/batch-segment`, {
+        method: 'POST',
+        body: JSON.stringify({
+          segmentId: selectedSegmentId || undefined,
+          topic: batchTopic,
+          maxUsers: 5,
+        }),
+      });
+      setBatchTopic('');
+      await loadData();
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -161,6 +189,40 @@ export function InterviewsPage() {
               </div>
               <button className="btn btn-primary" disabled={!selectedUserId}>
                 Create Interview Session
+              </button>
+            </form>
+          </div>
+
+          <div className="card" style={{ marginBottom: 16 }}>
+            <h3 className="card-title">Batch Segment Interview</h3>
+            <form onSubmit={handleBatchSegment}>
+              <div className="form-group">
+                <label className="form-label">Target Segment</label>
+                <select
+                  className="select"
+                  value={selectedSegmentId}
+                  onChange={(e) => setSelectedSegmentId(e.target.value)}
+                >
+                  <option value="">All Segments (up to 5 users)</option>
+                  {segments.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-group">
+                <label className="form-label">Segment Interview Topic</label>
+                <input
+                  className="input"
+                  value={batchTopic}
+                  onChange={(e) => setBatchTopic(e.target.value)}
+                  placeholder="e.g., Feature prioritization for Q2"
+                  required
+                />
+              </div>
+              <button className="btn btn-secondary" disabled={busy || users.length === 0}>
+                {busy ? 'Running Segment Interviews...' : 'Run Segment Interviews'}
               </button>
             </form>
           </div>

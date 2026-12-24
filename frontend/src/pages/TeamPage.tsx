@@ -5,8 +5,10 @@ import { useAuth } from '../context/AuthContext';
 export function TeamPage() {
   const { role } = useAuth();
   const [org, setOrg] = useState<any>(null);
+  const [logs, setLogs] = useState<any[]>([]);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('RESEARCHER');
+  const [acceptToken, setAcceptToken] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
@@ -14,6 +16,10 @@ export function TeamPage() {
     try {
       const res = await apiRequest<{ organization: any }>('/organizations/current');
       setOrg(res.organization);
+      if (role === 'OWNER' || role === 'ADMIN') {
+        const logRes = await apiRequest<{ logs: any[] }>('/organizations/audit-logs');
+        setLogs(logRes.logs);
+      }
     } catch (err: any) {
       setError(err.message);
     }
@@ -46,6 +52,31 @@ export function TeamPage() {
         method: 'PATCH',
         body: JSON.stringify({ role: newRole }),
       });
+      await loadOrg();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleRemoveMember = async (memberId: string) => {
+    try {
+      await apiRequest(`/organizations/members/${memberId}`, { method: 'DELETE' });
+      await loadOrg();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleAcceptInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      await apiRequest('/organizations/invitations/accept', {
+        method: 'POST',
+        body: JSON.stringify({ token: acceptToken }),
+      });
+      setAcceptToken('');
+      setInfo('Invitation accepted.');
       await loadOrg();
     } catch (err: any) {
       setError(err.message);
@@ -95,7 +126,22 @@ export function TeamPage() {
         </div>
       )}
 
-      <div className="card">
+      <div className="card" style={{ marginBottom: 20 }}>
+        <h3 className="card-title">Accept Invitation Token</h3>
+        <form onSubmit={handleAcceptInvite} style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+          <input
+            className="input"
+            style={{ maxWidth: 360 }}
+            placeholder="Paste invitation token..."
+            value={acceptToken}
+            onChange={(e) => setAcceptToken(e.target.value)}
+            required
+          />
+          <button className="btn btn-secondary">Accept Invitation</button>
+        </form>
+      </div>
+
+      <div className="card" style={{ marginBottom: 20 }}>
         <h3 className="card-title">Organization Members ({org?.members?.length || 0})</h3>
         <div className="table-wrap">
           <table>
@@ -105,6 +151,7 @@ export function TeamPage() {
                 <th>Email</th>
                 <th>Role</th>
                 <th>Joined</th>
+                {isAdmin && <th>Action</th>}
               </tr>
             </thead>
             <tbody>
@@ -131,12 +178,54 @@ export function TeamPage() {
                   <td style={{ fontSize: 12, color: '#64748b' }}>
                     {new Date(m.joinedAt).toLocaleDateString()}
                   </td>
+                  {isAdmin && (
+                    <td>
+                      {m.role !== 'OWNER' && (
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => void handleRemoveMember(m.id)}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </div>
+
+      {isAdmin && logs.length > 0 && (
+        <div className="card">
+          <h3 className="card-title">Organization Audit Logs (Latest {logs.length})</h3>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Action</th>
+                  <th>User</th>
+                  <th>Resource</th>
+                  <th>Timestamp</th>
+                </tr>
+              </thead>
+              <tbody>
+                {logs.slice(0, 20).map((l) => (
+                  <tr key={l.id}>
+                    <td><span className="badge">{l.action}</span></td>
+                    <td>{l.user?.email || 'System'}</td>
+                    <td style={{ fontSize: 12 }}>{l.resourceType}</td>
+                    <td style={{ fontSize: 12, color: '#64748b' }}>
+                      {new Date(l.createdAt).toLocaleString()}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

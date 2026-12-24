@@ -143,6 +143,38 @@ export function AnalyticsPage() {
             </div>
           </div>
 
+          <div className="grid-2" style={{ marginBottom: 20 }}>
+            <div className="card">
+              <h3 className="card-title">Pricing Sensitivity (WTP Buckets)</h3>
+              <div style={{ width: '100%', height: 240 }}>
+                <ResponsiveContainer>
+                  <BarChart data={analytics.pricingSensitivity || []}>
+                    <CartesianGrid strokeDasharray="3 3" />
+                    <XAxis dataKey="bucket" tick={{ fontSize: 11 }} />
+                    <YAxis allowDecimals={false} />
+                    <Tooltip />
+                    <Bar dataKey="count" fill="#d97706" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="card">
+              <h3 className="card-title">Customer Preference Distribution</h3>
+              <div style={{ width: '100%', height: 240 }}>
+                <ResponsiveContainer>
+                  <BarChart data={analytics.preferenceDistribution || []}>
+                    <CartesianGrid strokeDasharray="3 3" />
+                    <XAxis dataKey="decision" />
+                    <YAxis allowDecimals={false} />
+                    <Tooltip />
+                    <Bar dataKey="count" fill="#2563eb" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+
           <div className="grid-2">
             <div className="card">
               <h3 className="card-title">Segment Comparisons</h3>

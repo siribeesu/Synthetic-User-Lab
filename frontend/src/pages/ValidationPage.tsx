@@ -54,6 +54,23 @@ export function ValidationPage() {
     }
   };
 
+  const handleCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!activeProjectId || !e.target.files?.[0]) return;
+    setError(null);
+    const form = new FormData();
+    form.append('file', e.target.files[0]);
+    form.append('datasetName', e.target.files[0].name);
+    try {
+      await apiRequest(`/projects/${activeProjectId}/validations/upload-csv`, {
+        method: 'POST',
+        body: form,
+      });
+      await loadValidations();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
   if (!activeProjectId) return <div className="empty-state">Select a research project first.</div>;
 
   return (
@@ -75,7 +92,13 @@ export function ValidationPage() {
 
       <div className="grid-2">
         <div className="card">
-          <h3 className="card-title">Compare Against Real Human Dataset</h3>
+          <h3 className="card-title">Upload Real Survey CSV</h3>
+          <p style={{ fontSize: 12, color: '#64748b', marginTop: 0 }}>
+            Columns supported: <code>preference</code> (or <code>decision</code>), <code>sentiment</code>, <code>completed</code>, <code>theme</code>.
+          </p>
+          <input type="file" accept=".csv" onChange={handleCsvUpload} style={{ marginBottom: 18 }} />
+
+          <h3 className="card-title">Or Enter Distribution Manually</h3>
           <form onSubmit={handleSubmit}>
             <div className="form-group">
               <label className="form-label">Dataset Name</label>
