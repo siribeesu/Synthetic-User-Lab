@@ -74,6 +74,15 @@ export function PersonaMemoryStudioPage() {
     }
   };
 
+  const handleDeleteMemory = async (memoryId: string) => {
+    try {
+      await apiRequest(`/memories/${memoryId}`, { method: 'DELETE' });
+      await loadMemories(selectedUserId);
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
   if (!activeProjectId) {
     return <div className="empty-state">Select a research project first.</div>;
   }
@@ -169,15 +178,20 @@ export function PersonaMemoryStudioPage() {
             <div className="empty-state">No memories stored for this persona yet.</div>
           ) : (
             memories.map((m) => (
-              <div key={m.id} style={{ padding: '10px 0', borderBottom: '1px solid #e2e8f0' }}>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4 }}>
-                  <span className="badge badge-blue">{m.memoryType}</span>
-                  <span className="badge">{m.sourceType}</span>
-                  <span style={{ fontSize: 11, color: '#64748b' }}>
-                    Importance: {m.importance}
-                  </span>
+              <div key={m.id} style={{ padding: '10px 0', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 10 }}>
+                <div>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4 }}>
+                    <span className="badge badge-blue">{m.memoryType}</span>
+                    <span className="badge">{m.sourceType}</span>
+                    <span style={{ fontSize: 11, color: '#64748b' }}>
+                      Importance: {m.importance}
+                    </span>
+                  </div>
+                  <div>{m.content}</div>
                 </div>
-                <div>{m.content}</div>
+                <button className="btn btn-secondary btn-sm" onClick={() => void handleDeleteMemory(m.id)}>
+                  Delete
+                </button>
               </div>
             ))
           )}

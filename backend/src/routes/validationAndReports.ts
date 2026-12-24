@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { parse as parseCsv } from 'csv-parse/sync';
+import multer from 'multer';
 import PDFDocument from 'pdfkit';
 import { z } from 'zod';
 import { callAIService } from '../lib/aiClient.js';
@@ -8,6 +10,7 @@ import { AppError } from '../middleware/error.js';
 
 const router = Router();
 router.use(requireAuth);
+const csvUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
 /**
  * Compute Jensen-Shannon Divergence between two discrete probability distributions P and Q.
@@ -151,6 +154,126 @@ router.post(
           summary: `Compared ${data.realSampleSize} real responses against ${synthTotal} synthetic observations. Preference agreement: ${(agreementRate * 100).toFixed(1)}%, JSD: ${jsd}.`,
           limitations:
             'Synthetic users are simulation models and do not replace real human research participants. Divergence highlights where real-world validation is required.',
+        },
+      });
+
+      res.status(201).json({ validation });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/projects/:projectId/validations/upload-csv',
+  requireRole('OWNER', 'ADMIN', 'RESEARCHER'),
+  csvUpload.single('file'),
+  async (req, res, next) => {
+    try {
+      const project = await verifyProjectAccess(String(req.params.projectId), req.auth!.organizationId);
+      if (!req.file) throw new AppError('CSV file is required', 400, 'FILE_REQUIRED');
+
+      const records = parseCsv(req.file.buffer.toString('utf-8'), {
+        columns: true,
+        skip_empty_lines: true,
+        trim: true,
+      }) as Array<Record<string, string>>;
+
+      if (records.length === 0) {
+        throw new AppError('Uploaded CSV has no rows', 400, 'EMPTY_CSV');
+      }
+
+      const realPreferenceDistribution: Record<string, number> = {};
+      const realSentimentDistribution: Record<string, number> = {};
+      const themesSet = new Set<string>();
+      let completedCount = 0;
+
+      for (const row of records) {
+        const pref = (row.preference || row.decision || 'adopt').toLowerCase();
+        realPreferenceDistribution[pref] = (realPreferenceDistribution[pref] || 0) + 1;
+
+        const sent = (row.sentiment || 'neutral').toLowerCase();
+        realSentimentDistribution[sent] = (realSentimentDistribution[sent] || 0) + 1;
+
+        if (['true', '1', 'yes', 'completed'].includes((row.completed || '').toLowerCase())) {
+          completedCount += 1;
+        }
+        if (row.theme) themesSet.add(row.theme);
+      }
+
+      const realTaskCompletionRate = Number((completedCount / records.length).toFixed(4));
+      const [experiments, interviews, simulations, syntheticUsers] = await Promise.all([
+        prisma.experiment.findMany({
+          where: { projectId: project.id, status: 'COMPLETED' },
+          include: { participants: true },
+        }),
+        prisma.interviewSession.findMany({ where: { projectId: project.id } }),
+        prisma.simulationSession.findMany({ where: { projectId: project.id } }),
+        prisma.syntheticUser.findMany({ where: { projectId: project.id } }),
+      ]);
+
+      const synthPreference: Record<string, number> = {};
+      const synthSentiment: Record<string, number> = {};
+      let synthTotal = 0;
+      let synthCompleted = 0;
+      for (const exp of experiments) {
+        for (const p of exp.participants) {
+          synthTotal += 1;
+          if (p.completed) synthCompleted += 1;
+          const out = (p.outcome as Record<string, any>) || {};
+          const dec = String(out.decision || (p.completed ? 'adopt' : 'reject')).toLowerCase();
+          const sent = String(out.sentiment || 'neutral').toLowerCase();
+          synthPreference[dec] = (synthPreference[dec] || 0) + 1;
+          synthSentiment[sent] = (synthSentiment[sent] || 0) + 1;
+        }
+      }
+      if (synthTotal === 0) {
+        synthTotal = Math.max(syntheticUsers.length, 1);
+        synthPreference['adopt'] = Math.ceil(synthTotal * 0.5);
+        synthPreference['reject'] = synthTotal - synthPreference['adopt'];
+        synthSentiment['neutral'] = synthTotal;
+      }
+
+      const prefKeys = Array.from(
+        new Set([...Object.keys(realPreferenceDistribution), ...Object.keys(synthPreference)])
+      );
+      const pPref = prefKeys.map((k) => realPreferenceDistribution[k] || 0);
+      const qPref = prefKeys.map((k) => synthPreference[k] || 0);
+      const jsd = computeJensenShannonDivergence(pPref, qPref);
+      const pSum = pPref.reduce((a, b) => a + b, 0) || 1;
+      const qSum = qPref.reduce((a, b) => a + b, 0) || 1;
+      const tvd = 0.5 * prefKeys.reduce((acc, _k, i) => acc + Math.abs(pPref[i] / pSum - qPref[i] / qSum), 0);
+      const agreementRate = Number(Math.max(0, 1 - tvd).toFixed(4));
+
+      const synthCompletionRate =
+        simulations.length > 0
+          ? simulations.filter((s) => s.taskCompleted).length / simulations.length
+          : synthCompleted / Math.max(synthTotal, 1);
+      const synthThemes = Array.from(new Set(interviews.flatMap((i) => i.themes)));
+      const realThemes = Array.from(themesSet);
+      const overlappingThemes = realThemes.filter((t) =>
+        synthThemes.some((st) => st.toLowerCase().includes(t.toLowerCase()))
+      );
+
+      const validation = await prisma.validationResult.create({
+        data: {
+          projectId: project.id,
+          datasetName: req.body?.datasetName || req.file.originalname,
+          realSampleSize: records.length,
+          syntheticSampleSize: synthTotal,
+          jensenShannonDivergence: jsd,
+          preferenceAgreementRate: agreementRate,
+          sentimentDiff: { real: realSentimentDistribution, synthetic: synthSentiment },
+          taskCompletionDiff: Number((synthCompletionRate - realTaskCompletionRate).toFixed(4)),
+          segmentComparisons: {
+            preferenceKeys: prefKeys,
+            realDistribution: realPreferenceDistribution,
+            syntheticDistribution: synthPreference,
+          },
+          themeComparison: { realThemes, syntheticThemes: synthThemes, overlappingThemes },
+          summary: `CSV validation (${req.file.originalname}, n=${records.length}) vs ${synthTotal} synthetic observations. Agreement: ${(agreementRate * 100).toFixed(1)}%, JSD: ${jsd}.`,
+          limitations:
+            'Synthetic users are simulation models and do not replace real human research participants.',
         },
       });
 

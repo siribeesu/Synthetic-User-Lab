@@ -121,6 +121,31 @@ export function ProjectsPage() {
     }
   };
 
+  const handleArchiveToggle = async (proj: any) => {
+    const nextStatus = proj.status === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE';
+    try {
+      await apiRequest(`/projects/${proj.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      await refreshProjects();
+      if (activeProjectId === proj.id) await loadDetail(proj.id);
+      setSuccess(`Project ${nextStatus === 'ARCHIVED' ? 'archived' : 'restored'}.`);
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleDeleteSubItem = async (kind: 'products' | 'objectives' | 'documents', itemId: string) => {
+    if (!activeProjectId) return;
+    try {
+      await apiRequest(`/projects/${activeProjectId}/${kind}/${itemId}`, { method: 'DELETE' });
+      await loadDetail(activeProjectId);
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
   return (
     <div>
       <div className="page-header">
@@ -196,12 +221,20 @@ export function ProjectsPage() {
                       <td><span className="badge badge-green">{p.status}</span></td>
                       <td>{p._count?.syntheticUsers ?? 0}</td>
                       <td>
-                        <button
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => setActiveProjectId(p.id)}
-                        >
-                          {p.id === activeProjectId ? 'Active' : 'Select'}
-                        </button>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => setActiveProjectId(p.id)}
+                          >
+                            {p.id === activeProjectId ? 'Active' : 'Select'}
+                          </button>
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => void handleArchiveToggle(p)}
+                          >
+                            {p.status === 'ACTIVE' ? 'Archive' : 'Restore'}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -239,9 +272,12 @@ export function ProjectsPage() {
               <button className="btn btn-secondary btn-sm">Add Product</button>
             </form>
             {projectDetail.products?.map((prod: any) => (
-              <div key={prod.id} style={{ padding: '8px 0', borderTop: '1px solid #e2e8f0' }}>
-                <strong>{prod.name}</strong>
-                <div style={{ fontSize: 12, color: '#475569' }}>{prod.description}</div>
+              <div key={prod.id} style={{ padding: '8px 0', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 8 }}>
+                <div>
+                  <strong>{prod.name}</strong>
+                  <div style={{ fontSize: 12, color: '#475569' }}>{prod.description}</div>
+                </div>
+                <button className="btn btn-secondary btn-sm" onClick={() => void handleDeleteSubItem('products', prod.id)}>Delete</button>
               </div>
             ))}
           </div>
@@ -271,9 +307,12 @@ export function ProjectsPage() {
               <button className="btn btn-secondary btn-sm">Add Objective</button>
             </form>
             {projectDetail.objectives?.map((o: any) => (
-              <div key={o.id} style={{ padding: '8px 0', borderTop: '1px solid #e2e8f0' }}>
-                <strong>{o.title}</strong>
-                <div style={{ fontSize: 12, color: '#475569' }}>{o.description}</div>
+              <div key={o.id} style={{ padding: '8px 0', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 8 }}>
+                <div>
+                  <strong>{o.title}</strong>
+                  <div style={{ fontSize: 12, color: '#475569' }}>{o.description}</div>
+                </div>
+                <button className="btn btn-secondary btn-sm" onClick={() => void handleDeleteSubItem('objectives', o.id)}>Delete</button>
               </div>
             ))}
           </div>
@@ -318,11 +357,21 @@ export function ProjectsPage() {
             <input type="file" onChange={handleFileUpload} style={{ marginBottom: 12 }} />
             {projectDetail.documents?.map((d: any) => (
               <div key={d.id} style={{ padding: '8px 0', borderTop: '1px solid #e2e8f0' }}>
-                <strong>{d.fileName}</strong>{' '}
-                <span className="badge badge-green">Sanitized</span>
-                <div style={{ fontSize: 12, color: '#64748b' }}>
-                  {(d.fileSize / 1024).toFixed(1)} KB
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div>
+                    <strong>{d.fileName}</strong>{' '}
+                    <span className="badge badge-green">Sanitized</span>
+                    <span style={{ fontSize: 12, color: '#64748b', marginLeft: 8 }}>
+                      {(d.fileSize / 1024).toFixed(1)} KB
+                    </span>
+                  </div>
+                  <button className="btn btn-secondary btn-sm" onClick={() => void handleDeleteSubItem('documents', d.id)}>Delete</button>
                 </div>
+                {d.extractedText && (
+                  <div style={{ fontSize: 11, color: '#475569', marginTop: 4, maxHeight: 60, overflow: 'hidden' }}>
+                    {d.extractedText.slice(0, 220)}{d.extractedText.length > 220 ? '...' : ''}
+                  </div>
+                )}
               </div>
             ))}
           </div>

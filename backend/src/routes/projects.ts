@@ -216,6 +216,18 @@ router.post('/:id/products', requireRole('OWNER', 'ADMIN', 'RESEARCHER'), async 
   }
 });
 
+router.delete('/:id/products/:productId', requireRole('OWNER', 'ADMIN', 'RESEARCHER'), async (req, res, next) => {
+  try {
+    await verifyProjectAccess(String(req.params.id), req.auth!.organizationId);
+    await prisma.product.deleteMany({
+      where: { id: String(req.params.productId), projectId: String(req.params.id) },
+    });
+    res.status(204).send();
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Research Objectives
 router.post('/:id/objectives', requireRole('OWNER', 'ADMIN', 'RESEARCHER'), async (req, res, next) => {
   try {
@@ -237,6 +249,18 @@ router.post('/:id/objectives', requireRole('OWNER', 'ADMIN', 'RESEARCHER'), asyn
       },
     });
     res.status(201).json({ objective });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/:id/objectives/:objectiveId', requireRole('OWNER', 'ADMIN', 'RESEARCHER'), async (req, res, next) => {
+  try {
+    await verifyProjectAccess(String(req.params.id), req.auth!.organizationId);
+    await prisma.researchObjective.deleteMany({
+      where: { id: String(req.params.objectiveId), projectId: String(req.params.id) },
+    });
+    res.status(204).send();
   } catch (err) {
     next(err);
   }
@@ -278,6 +302,18 @@ router.post(
     }
   }
 );
+
+router.delete('/:id/documents/:docId', requireRole('OWNER', 'ADMIN', 'RESEARCHER'), async (req, res, next) => {
+  try {
+    await verifyProjectAccess(String(req.params.id), req.auth!.organizationId);
+    await prisma.uploadedDocument.deleteMany({
+      where: { id: String(req.params.docId), projectId: String(req.params.id) },
+    });
+    res.status(204).send();
+  } catch (err) {
+    next(err);
+  }
+});
 
 // User Segments
 router.get('/:id/segments', async (req, res, next) => {

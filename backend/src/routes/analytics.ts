@@ -133,6 +133,25 @@ router.get('/projects/:projectId/analytics', async (req, res, next) => {
       };
     });
 
+    // Pricing sensitivity & preference distribution derived from experiment outcomes
+    const pricingBuckets: Record<string, number> = {
+      'High Sensitivity (<40% WTP)': 0,
+      'Moderate (40-70% WTP)': 0,
+      'Low Sensitivity (>70% WTP)': 0,
+    };
+    const preferenceMap: Record<string, number> = {};
+    for (const p of allParticipants) {
+      const outcome = p.outcome as Record<string, any> | null;
+      if (!outcome) continue;
+      const wtp = Number(outcome.willingness_to_pay_score ?? 0.5);
+      if (wtp < 0.4) pricingBuckets['High Sensitivity (<40% WTP)'] += 1;
+      else if (wtp <= 0.7) pricingBuckets['Moderate (40-70% WTP)'] += 1;
+      else pricingBuckets['Low Sensitivity (>70% WTP)'] += 1;
+
+      const dec = String(outcome.decision || (p.completed ? 'adopt' : 'reject'));
+      preferenceMap[dec] = (preferenceMap[dec] || 0) + 1;
+    }
+
     res.json({
       analytics: {
         totals: {
@@ -149,6 +168,14 @@ router.get('/projects/:projectId/analytics', async (req, res, next) => {
         sentimentDistribution: Object.entries(sentimentCounts).map(([name, value]) => ({
           name,
           value,
+        })),
+        pricingSensitivity: Object.entries(pricingBuckets).map(([bucket, count]) => ({
+          bucket,
+          count,
+        })),
+        preferenceDistribution: Object.entries(preferenceMap).map(([decision, count]) => ({
+          decision,
+          count,
         })),
         commonPainPoints,
         segmentComparison,
