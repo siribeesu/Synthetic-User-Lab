@@ -1,0 +1,546 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum OrgRole {
+  OWNER
+  ADMIN
+  RESEARCHER
+  VIEWER
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum MemoryType {
+  SHORT_TERM
+  LONG_TERM
+  PREFERENCE
+  EPISODIC
+}
+
+enum ExperimentType {
+  PRODUCT_CONCEPT
+  PRICING
+  AB_TEST
+  CUSTOMER_JOURNEY
+  WEBSITE_USABILITY
+  FEATURE_PREFERENCE
+  FEEDBACK_ANALYSIS
+}
+
+enum ExecutionStatus {
+  PENDING
+  QUEUED
+  RUNNING
+  AWAITING_APPROVAL
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum SimulationEventCategory {
+  OBSERVED_BROWSER_EVENT
+  INFERRED_INTENTION
+}
+
+model User {
+  id            String   @id @default(uuid())
+  email         String   @unique
+  passwordHash  String   @map("password_hash")
+  fullName      String   @map("full_name")
+  jobTitle      String?  @map("job_title")
+  avatarUrl     String?  @map("avatar_url")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  memberships        OrganizationMember[]
+  createdProjects    Project[]            @relation("ProjectCreator")
+  passwordResets     PasswordResetToken[]
+  auditLogs          AuditLog[]
+
+  @@map("users")
+}
+
+model Organization {
+  id          String   @id @default(uuid())
+  name        String
+  slug        String   @unique
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  members     OrganizationMember[]
+  invitations TeamInvitation[]
+  projects    Project[]
+  auditLogs   AuditLog[]
+
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  id             String       @id @default(uuid())
+  organizationId String       @map("organization_id")
+  userId         String       @map("user_id")
+  role           OrgRole      @default(RESEARCHER)
+  joinedAt       DateTime     @default(now()) @map("joined_at")
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@map("organization_members")
+}
+
+model TeamInvitation {
+  id             String       @id @default(uuid())
+  organizationId String       @map("organization_id")
+  email          String
+  role           OrgRole      @default(RESEARCHER)
+  token          String       @unique
+  acceptedAt     DateTime?    @map("accepted_at")
+  expiresAt      DateTime     @map("expires_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, email])
+  @@map("team_invitations")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  token     String    @unique
+  usedAt    DateTime? @map("used_at")
+  expiresAt DateTime  @map("expires_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_reset_tokens")
+}
+
+model Project {
+  id             String        @id @default(uuid())
+  organizationId String        @map("organization_id")
+  createdById    String        @map("created_by_id")
+  name           String
+  description    String?
+  targetAudience String?       @map("target_audience")
+  websiteUrl     String?       @map("website_url")
+  status         ProjectStatus @default(ACTIVE)
+  consentNotice  String?       @map("consent_notice")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  organization      Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy         User                @relation("ProjectCreator", fields: [createdById], references: [id])
+  products          Product[]
+  objectives        ResearchObjective[]
+  documents         UploadedDocument[]
+  segments          UserSegment[]
+  syntheticUsers    SyntheticUser[]
+  experiments       Experiment[]
+  interviewSessions InterviewSession[]
+  simulations       SimulationSession[]
+  agentExecutions   AgentExecution[]
+  findings          ResearchFinding[]
+  recommendations   Recommendation[]
+  validations       ValidationResult[]
+  reports           Report[]
+
+  @@index([organizationId, status])
+  @@map("projects")
+}
+
+model Product {
+  id          String   @id @default(uuid())
+  projectId   String   @map("project_id")
+  name        String
+  description String
+  category    String?
+  pricingInfo Json?    @map("pricing_info")
+  websiteUrl  String?  @map("website_url")
+  features    String[] @default([])
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@map("products")
+}
+
+model ResearchObjective {
+  id          String   @id @default(uuid())
+  projectId   String   @map("project_id")
+  title       String
+  description String
+  priority    Int      @default(1)
+  metrics     String[] @default([])
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@map("research_objectives")
+}
+
+model UploadedDocument {
+  id            String   @id @default(uuid())
+  projectId     String   @map("project_id")
+  fileName      String   @map("file_name")
+  mimeType      String   @map("mime_type")
+  fileSize      Int      @map("file_size")
+  storagePath   String   @map("storage_path")
+  extractedText String?  @map("extracted_text")
+  sanitized     Boolean  @default(true)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@map("uploaded_documents")
+}
+
+model UserSegment {
+  id          String   @id @default(uuid())
+  projectId   String   @map("project_id")
+  name        String
+  description String
+  criteria    Json     @default("{}")
+  targetCount Int      @default(5) @map("target_count")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  syntheticUsers SyntheticUser[]
+
+  @@index([projectId])
+  @@map("user_segments")
+}
+
+model SyntheticUser {
+  id                   String   @id @default(uuid())
+  projectId            String   @map("project_id")
+  segmentId            String?  @map("segment_id")
+  simulationCode       String   @map("simulation_code")
+  displayName          String   @map("display_name")
+  ageGroup             String   @map("age_group")
+  location             String
+  occupation           String
+  incomeRange          String?  @map("income_range")
+  techFamiliarity      String   @map("tech_familiarity")
+  spendingHabits       String   @map("spending_habits")
+  personalityTraits    Json     @map("personality_traits")
+  preferences          Json
+  goals                String[] @default([])
+  frustrations         String[] @default([])
+  decisionPatterns     String   @map("decision_patterns")
+  brandPreferences     String[] @default([]) @map("brand_preferences")
+  purchaseMotivations  String[] @default([]) @map("purchase_motivations")
+  behavioralConstraints String[] @default([]) @map("behavioral_constraints")
+  userProvidedContext  Json?    @map("user_provided_context")
+  aiAssumptions        Json     @map("ai_assumptions")
+  disclaimer           String   @default("Synthetic AI-generated persona; does not represent a real human customer.")
+  generationModel      String   @default("gemini-2.5-flash") @map("generation_model")
+  isMock               Boolean  @default(false) @map("is_mock")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  project              Project                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  segment              UserSegment?            @relation(fields: [segmentId], references: [id], onDelete: SetNull)
+  memories             UserMemory[]
+  interviewSessions    InterviewSession[]
+  experimentLinks      ExperimentParticipant[]
+  simulationSessions   SimulationSession[]
+
+  @@unique([projectId, simulationCode])
+  @@index([projectId, segmentId])
+  @@map("synthetic_users")
+}
+
+model UserMemory {
+  id              String     @id @default(uuid())
+  syntheticUserId String     @map("synthetic_user_id")
+  memoryType      MemoryType @map("memory_type")
+  content         String
+  sourceType      String     @map("source_type")
+  sourceId        String?    @map("source_id")
+  importance      Float      @default(0.5)
+  embeddingVector Float[]    @default([]) @map("embedding_vector")
+  metadata        Json       @default("{}")
+  createdAt       DateTime   @default(now()) @map("created_at")
+
+  syntheticUser   SyntheticUser @relation(fields: [syntheticUserId], references: [id], onDelete: Cascade)
+
+  @@index([syntheticUserId, memoryType])
+  @@map("user_memories")
+}
+
+model Experiment {
+  id             String          @id @default(uuid())
+  projectId      String          @map("project_id")
+  name           String
+  type           ExperimentType
+  hypothesis     String
+  configuration  Json            @default("{}")
+  scenarios      Json            @default("[]")
+  sampleSize     Int             @default(5) @map("sample_size")
+  modelVersion   String          @default("gemini-2.5-flash") @map("model_version")
+  seed           Int?
+  status         ExecutionStatus @default(PENDING)
+  resultsSummary Json?           @map("results_summary")
+  startedAt      DateTime?       @map("started_at")
+  completedAt    DateTime?       @map("completed_at")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  project         Project                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  participants    ExperimentParticipant[]
+  simulations     SimulationSession[]
+  agentExecutions AgentExecution[]
+  findings        ResearchFinding[]
+  recommendations Recommendation[]
+  validations     ValidationResult[]
+
+  @@index([projectId, status])
+  @@map("experiments")
+}
+
+model ExperimentParticipant {
+  id              String   @id @default(uuid())
+  experimentId    String   @map("experiment_id")
+  syntheticUserId String   @map("synthetic_user_id")
+  assignedVariant String?  @map("assigned_variant")
+  outcome         Json?
+  completed       Boolean  @default(false)
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  experiment      Experiment    @relation(fields: [experimentId], references: [id], onDelete: Cascade)
+  syntheticUser   SyntheticUser @relation(fields: [syntheticUserId], references: [id], onDelete: Cascade)
+
+  @@unique([experimentId, syntheticUserId])
+  @@map("experiment_participants")
+}
+
+model InterviewSession {
+  id              String          @id @default(uuid())
+  projectId       String          @map("project_id")
+  syntheticUserId String          @map("synthetic_user_id")
+  topic           String
+  objectives      String[]        @default([])
+  status          ExecutionStatus @default(RUNNING)
+  summary         String?
+  frustrations    String[]        @default([])
+  themes          String[]        @default([])
+  sentimentScore  Float?          @map("sentiment_score")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  completedAt     DateTime?       @map("completed_at")
+
+  project         Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  syntheticUser   SyntheticUser      @relation(fields: [syntheticUserId], references: [id], onDelete: Cascade)
+  messages        InterviewMessage[]
+
+  @@index([projectId, syntheticUserId])
+  @@map("interview_sessions")
+}
+
+model InterviewMessage {
+  id              String   @id @default(uuid())
+  sessionId       String   @map("session_id")
+  role            String
+  content         String
+  followUpReason  String?  @map("follow_up_reason")
+  sentiment       String?
+  extractedThemes String[] @default([]) @map("extracted_themes")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  session         InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@map("interview_messages")
+}
+
+model SimulationSession {
+  id               String          @id @default(uuid())
+  projectId        String          @map("project_id")
+  experimentId     String?         @map("experiment_id")
+  syntheticUserId  String          @map("synthetic_user_id")
+  targetUrl        String          @map("target_url")
+  objective        String
+  constraints      String[]        @default([])
+  status           ExecutionStatus @default(PENDING)
+  taskCompleted    Boolean         @default(false) @map("task_completed")
+  abandoned        Boolean         @default(false)
+  abandonmentReason String?        @map("abandonment_reason")
+  requiresApproval Boolean         @default(false) @map("requires_approval")
+  pendingAction    Json?           @map("pending_action")
+  approvedByUser   Boolean?        @map("approved_by_user")
+  durationMs       Int?            @map("duration_ms")
+  summary          String?
+  createdAt        DateTime        @default(now()) @map("created_at")
+  completedAt      DateTime?       @map("completed_at")
+
+  project          Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  experiment       Experiment?       @relation(fields: [experimentId], references: [id], onDelete: SetNull)
+  syntheticUser    SyntheticUser     @relation(fields: [syntheticUserId], references: [id], onDelete: Cascade)
+  events           SimulationEvent[]
+
+  @@index([projectId, status])
+  @@map("simulation_sessions")
+}
+
+model SimulationEvent {
+  id            String                  @id @default(uuid())
+  sessionId     String                  @map("session_id")
+  stepIndex     Int                     @map("step_index")
+  category      SimulationEventCategory
+  eventType     String                  @map("event_type")
+  pageUrl       String?                 @map("page_url")
+  selector      String?
+  description   String
+  payload       Json                    @default("{}")
+  isError       Boolean                 @default(false) @map("is_error")
+  timestamp     DateTime                @default(now())
+
+  session       SimulationSession       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, stepIndex])
+  @@map("simulation_events")
+}
+
+model AgentExecution {
+  id               String          @id @default(uuid())
+  projectId        String          @map("project_id")
+  experimentId     String?         @map("experiment_id")
+  agentName        String          @map("agent_name")
+  workflowRunId    String?         @map("workflow_run_id")
+  status           ExecutionStatus @default(PENDING)
+  inputPayload     Json            @map("input_payload")
+  outputPayload    Json?           @map("output_payload")
+  requiresApproval Boolean         @default(false) @map("requires_approval")
+  approvalStatus   String?         @map("approval_status")
+  errorMessage     String?         @map("error_message")
+  latencyMs        Int?            @map("latency_ms")
+  modelUsed        String?         @map("model_used")
+  isMock           Boolean         @default(false) @map("is_mock")
+  createdAt        DateTime        @default(now()) @map("created_at")
+  completedAt      DateTime?       @map("completed_at")
+
+  project          Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  experiment       Experiment?     @relation(fields: [experimentId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, agentName, status])
+  @@map("agent_executions")
+}
+
+model ResearchFinding {
+  id             String   @id @default(uuid())
+  projectId      String   @map("project_id")
+  experimentId   String?  @map("experiment_id")
+  title          String
+  category       String
+  segmentName    String?  @map("segment_name")
+  description    String
+  evidence       Json     @default("[]")
+  severity       String   @default("medium")
+  sentiment      String?
+  confidence     Float    @default(0.7)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  project         Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  experiment      Experiment?      @relation(fields: [experimentId], references: [id], onDelete: SetNull)
+  recommendations Recommendation[]
+
+  @@index([projectId])
+  @@map("research_findings")
+}
+
+model Recommendation {
+  id                   String   @id @default(uuid())
+  projectId            String   @map("project_id")
+  experimentId         String?  @map("experiment_id")
+  findingId            String?  @map("finding_id")
+  identifiedProblem    String   @map("identified_problem")
+  relevantSegment      String   @map("relevant_segment")
+  supportingEvidence   Json     @map("supporting_evidence")
+  explanation          String
+  suggestedImprovement String   @map("suggested_improvement")
+  confidenceLevel      String   @map("confidence_level")
+  uncertaintyNotes     String   @map("uncertainty_notes")
+  followUpExperiment   String   @map("follow_up_experiment")
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  project              Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  experiment           Experiment?      @relation(fields: [experimentId], references: [id], onDelete: SetNull)
+  finding              ResearchFinding? @relation(fields: [findingId], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+  @@map("recommendations")
+}
+
+model ValidationResult {
+  id                      String   @id @default(uuid())
+  projectId               String   @map("project_id")
+  experimentId            String?  @map("experiment_id")
+  datasetName             String   @map("dataset_name")
+  realSampleSize          Int      @map("real_sample_size")
+  syntheticSampleSize     Int      @map("synthetic_sample_size")
+  jensenShannonDivergence Float    @map("jensen_shannon_divergence")
+  preferenceAgreementRate Float    @map("preference_agreement_rate")
+  sentimentDiff           Json     @map("sentiment_diff")
+  taskCompletionDiff      Float?   @map("task_completion_diff")
+  segmentComparisons      Json     @map("segment_comparisons")
+  themeComparison         Json     @map("theme_comparison")
+  summary                 String
+  limitations             String
+  createdAt               DateTime @default(now()) @map("created_at")
+
+  project                 Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  experiment              Experiment? @relation(fields: [experimentId], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+  @@map("validation_results")
+}
+
+model Report {
+  id          String   @id @default(uuid())
+  projectId   String   @map("project_id")
+  title       String
+  format      String
+  sections    Json
+  filePath    String?  @map("file_path")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@map("reports")
+}
+
+model AuditLog {
+  id             String   @id @default(uuid())
+  organizationId String?  @map("organization_id")
+  userId         String?  @map("user_id")
+  action         String
+  resourceType   String   @map("resource_type")
+  resourceId     String?  @map("resource_id")
+  details        Json     @default("{}")
+  ipAddress      String?  @map("ip_address")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@map("audit_logs")
+}
