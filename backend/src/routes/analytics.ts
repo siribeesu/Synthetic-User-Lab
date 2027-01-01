@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { callAIService } from '../lib/aiClient.js';
 import { prisma } from '../lib/prisma.js';
+import { buildProjectContext } from '../lib/projectContext.js';
 import { requireAuth, requireRole, verifyProjectAccess } from '../middleware/auth.js';
 
 const router = Router();
@@ -212,9 +213,8 @@ router.post(
   async (req, res, next) => {
     try {
       const project = await verifyProjectAccess(String(req.params.projectId), req.auth!.organizationId);
-      const [products, objectives, syntheticUsers, experiments, interviews, simulations] =
+      const [objectives, syntheticUsers, experiments, interviews, simulations, productContext] =
         await Promise.all([
-          prisma.product.findMany({ where: { projectId: project.id } }),
           prisma.researchObjective.findMany({ where: { projectId: project.id } }),
           prisma.syntheticUser.findMany({ where: { projectId: project.id } }),
           prisma.experiment.findMany({
@@ -223,14 +223,8 @@ router.post(
           }),
           prisma.interviewSession.findMany({ where: { projectId: project.id } }),
           prisma.simulationSession.findMany({ where: { projectId: project.id } }),
+          buildProjectContext(project.id),
         ]);
-
-      const productContext = [
-        project.description || '',
-        ...products.map((p) => `${p.name}: ${p.description}`),
-      ]
-        .filter(Boolean)
-        .join('\n');
 
       const aiRes = await callAIService<{
         findings: Array<{

@@ -58,11 +58,13 @@ textarea {
 /* App Shell */
 .app-shell {
   display: flex;
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
 }
 
 .sidebar {
   width: 256px;
+  height: 100vh;
   background: var(--bg-sidebar);
   color: #cbd5e1;
   display: flex;
@@ -125,10 +127,16 @@ textarea {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  height: 100vh;
+  overflow-y: auto;
 }
 
 .topbar {
   height: 56px;
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  z-index: 10;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-color);
   padding: 0 24px;

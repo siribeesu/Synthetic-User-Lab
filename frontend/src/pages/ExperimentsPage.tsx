@@ -45,6 +45,22 @@ export function ExperimentsPage() {
     void loadExperiments();
   }, [activeProjectId]);
 
+  useEffect(() => {
+    const isRunning =
+      activeExp?.status === 'QUEUED' ||
+      activeExp?.status === 'RUNNING' ||
+      experiments.some((exp) => exp.status === 'QUEUED' || exp.status === 'RUNNING');
+    if (!isRunning || !activeProjectId) return;
+
+    const timer = setInterval(() => {
+      void loadExperiments();
+      if (activeExp?.id) {
+        void openExperiment(activeExp.id);
+      }
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [activeExp?.id, activeExp?.status, experiments, activeProjectId]);
+
   const openExperiment = async (id: string) => {
     const res = await apiRequest<{ experiment: any }>(`/experiments/${id}`);
     setActiveExp(res.experiment);

@@ -65,17 +65,24 @@ def generate_structured(
         raise RuntimeError("Mock mode must be handled explicitly by caller")
 
     try:
+        schema_json = json.dumps(response_schema.model_json_schema())
+        structured_system = (
+            f"{system_prompt}\n\n"
+            "You must respond with ONLY valid JSON that strictly conforms to this JSON Schema:\n"
+            f"{schema_json}"
+        )
         response = client.models.generate_content(
             model=settings.gemini_model,
             contents=user_prompt,
             config=types.GenerateContentConfig(
-                system_instruction=system_prompt,
+                system_instruction=structured_system,
                 temperature=temperature,
                 response_mime_type="application/json",
-                response_schema=response_schema,
             ),
         )
-        raw_text = response.text or "{}"
+        raw_text = (response.text or "{}").strip()
+        if raw_text.startswith("```"):
+            raw_text = raw_text.strip("`").removeprefix("json").strip()
         parsed = response_schema.model_validate_json(raw_text)
         latency_ms = int((time.perf_counter() - start) * 1000)
         return parsed, LLMResult(

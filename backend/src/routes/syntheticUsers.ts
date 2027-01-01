@@ -4,6 +4,7 @@ import { callAIService } from '../lib/aiClient.js';
 import { recordAuditLog } from '../lib/audit.js';
 import { embedAndStoreMemory } from '../lib/embeddingHelper.js';
 import { prisma } from '../lib/prisma.js';
+import { buildProjectContext } from '../lib/projectContext.js';
 import { requireAuth, requireRole, verifyProjectAccess } from '../middleware/auth.js';
 import { AppError } from '../middleware/error.js';
 
@@ -43,8 +44,7 @@ router.post(
       });
       const { count, segmentId } = schema.parse(req.body);
 
-      const [products, objectives, existingUsers, segment] = await Promise.all([
-        prisma.product.findMany({ where: { projectId: project.id } }),
+      const [objectives, existingUsers, segment, productContext] = await Promise.all([
         prisma.researchObjective.findMany({ where: { projectId: project.id } }),
         prisma.syntheticUser.findMany({
           where: { projectId: project.id },
@@ -53,14 +53,8 @@ router.post(
         segmentId
           ? prisma.userSegment.findFirst({ where: { id: segmentId, projectId: project.id } })
           : Promise.resolve(null),
+        buildProjectContext(project.id),
       ]);
-
-      const productContext = [
-        project.description || '',
-        ...products.map((p) => `${p.name}: ${p.description}`),
-      ]
-        .filter(Boolean)
-        .join('\n');
 
       const aiRes = await callAIService<{
         profiles: Array<Record<string, any>>;
