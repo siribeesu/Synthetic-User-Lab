@@ -104,7 +104,7 @@ def _generate_node(state: _UserGenState) -> _UserGenState:
         system_prompt=system_prompt,
         user_prompt=user_prompt,
         response_schema=_ProfilesEnvelope,
-        temperature=0.85,
+        temperature=0.55,
     )
     return {
         **state,

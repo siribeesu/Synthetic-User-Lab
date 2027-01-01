@@ -4,6 +4,7 @@ import { env } from '../config/env.js';
 import { callAIService } from './aiClient.js';
 import { embedAndStoreMemory } from './embeddingHelper.js';
 import { prisma } from './prisma.js';
+import { buildProjectContext } from './projectContext.js';
 
 const QUEUE_NAME = 'experiment-runs';
 
@@ -36,12 +37,7 @@ export async function executeExperimentNow(experimentId: string): Promise<void> 
       memoriesByUser[part.syntheticUserId] = mems;
     }
 
-    const productContext = [
-      experiment.project.description || '',
-      ...experiment.project.products.map((p) => `${p.name}: ${p.description}`),
-    ]
-      .filter(Boolean)
-      .join('\n');
+    const productContext = await buildProjectContext(experiment.projectId);
 
     const aiResult = await callAIService<{
       plan: Record<string, any>;

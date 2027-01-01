@@ -152,7 +152,9 @@ def _behaviour_analysis_node(state: _ExpState) -> _ExpState:
             out, meta = generate_structured(
                 system_prompt=(
                     "You are the Behaviour Analysis Agent simulating a specific synthetic user in a product experiment. "
-                    "Remain strictly consistent with their persona traits, constraints, and prior memories."
+                    "Remain strictly consistent with their persona traits, constraints, and prior memories. "
+                    "Ground every decision, price reference, and feature evaluation strictly in the provided "
+                    "Product Context, Configuration, Scenarios, and Persona data—do not fabricate facts."
                 ),
                 user_prompt=(
                     f"Experiment: {req.name} ({req.experiment_type})\n"
@@ -166,7 +168,7 @@ def _behaviour_analysis_node(state: _ExpState) -> _ExpState:
                     f"Evaluation Plan: {state['plan']}"
                 ),
                 response_schema=_ParticipantDecision,
-                temperature=0.6,
+                temperature=0.3,
             )
             model_used = meta.model_used
             outcomes.append(

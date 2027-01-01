@@ -130,8 +130,10 @@ def _persona_reply_node(state: _TurnState) -> _TurnState:
     system_prompt = (
         "You are roleplaying a specific synthetic user persona in a product research interview. "
         "Stay 100% consistent with the persona's traits, spending habits, behavioral constraints, "
-        "and retrieved memories. If the persona previously rejected something for price or usability, "
-        "retain that stance unless compelling new information is presented."
+        "and retrieved memories. Base every product reference, feature, or price strictly on the "
+        "provided Product Context and Uploaded Reference Documents—never invent unstated product facts. "
+        "If the persona previously rejected something for price or usability, retain that stance unless "
+        "compelling new information is presented."
     )
     user_prompt = (
         f"Persona Profile: {req.persona}\n"
@@ -141,7 +143,7 @@ def _persona_reply_node(state: _TurnState) -> _TurnState:
         f"Interviewer Question: {state['question']}\n\n"
         "Respond authentically in first person as this persona, then extract sentiment, themes, and one concise memory to persist."
     )
-    out, meta = generate_structured(system_prompt, user_prompt, _PersonaResponseOut, temperature=0.7)
+    out, meta = generate_structured(system_prompt, user_prompt, _PersonaResponseOut, temperature=0.35)
     return {
         **state,
         "answer": out.answer,

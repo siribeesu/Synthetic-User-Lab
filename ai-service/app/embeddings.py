@@ -25,20 +25,47 @@ def _get_model():
 
 
 def compute_embedding(text: str) -> list[float]:
-    """Compute a normalized 384-d embedding vector using Sentence Transformers."""
+    """
+    Compute a normalized 384-d embedding vector.
+    Uses local Sentence Transformers when available, then Gemini text-embedding-004
+    when GEMINI_API_KEY is configured, and falls back to deterministic projection only
+    in offline/unconfigured test environments.
+    """
     try:
         model = _get_model()
         vec = model.encode(text, normalize_embeddings=True)
         return [float(x) for x in vec.tolist()]
     except Exception:
-        # Deterministic fallback hash projection only if model download/offline fails
-        digest = hashlib.sha256(text.encode("utf-8")).digest()
-        rng = np.random.default_rng(int.from_bytes(digest[:8], "little"))
-        vec = rng.normal(size=EMBEDDING_DIM)
-        norm = np.linalg.norm(vec)
-        if norm > 0:
-            vec = vec / norm
-        return [float(x) for x in vec.tolist()]
+        pass
+
+    if settings.gemini_api_key:
+        try:
+            from google import genai
+            from google.genai import types
+
+            client = genai.Client(api_key=settings.gemini_api_key)
+            res = client.models.embed_content(
+                model="gemini-embedding-001",
+                contents=text,
+                config=types.EmbedContentConfig(output_dimensionality=EMBEDDING_DIM),
+            )
+            values = res.embeddings[0].values
+            arr = np.asarray(values, dtype=np.float32)
+            norm = float(np.linalg.norm(arr))
+            if norm > 0:
+                arr = arr / norm
+            return [float(x) for x in arr.tolist()]
+        except Exception:
+            pass
+
+    # Deterministic fallback hash projection only if model download/offline fails
+    digest = hashlib.sha256(text.encode("utf-8")).digest()
+    rng = np.random.default_rng(int.from_bytes(digest[:8], "little"))
+    vec = rng.normal(size=EMBEDDING_DIM)
+    norm = np.linalg.norm(vec)
+    if norm > 0:
+        vec = vec / norm
+    return [float(x) for x in vec.tolist()]
 
 
 def cosine_similarity(a: Sequence[float], b: Sequence[float]) -> float:

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { callAIService } from '../lib/aiClient.js';
 import { embedAndStoreMemory } from '../lib/embeddingHelper.js';
 import { prisma } from '../lib/prisma.js';
+import { buildProjectContext } from '../lib/projectContext.js';
 import { requireAuth, requireRole, verifyProjectAccess } from '../middleware/auth.js';
 import { AppError } from '../middleware/error.js';
 
@@ -95,13 +96,7 @@ router.post(
         throw new AppError('No synthetic users found for the selected segment', 400, 'NO_USERS');
       }
 
-      const products = await prisma.product.findMany({ where: { projectId: project.id } });
-      const productContext = [
-        project.description || '',
-        ...products.map((p) => `${p.name}: ${p.description}`),
-      ]
-        .filter(Boolean)
-        .join('\n');
+      const productContext = await buildProjectContext(project.id);
 
       const createdSessions = [];
       for (const user of users) {
@@ -249,12 +244,7 @@ router.post(
         }
       }
 
-      const productContext = [
-        session.project.description || '',
-        ...session.project.products.map((p) => `${p.name}: ${p.description}`),
-      ]
-        .filter(Boolean)
-        .join('\n');
+      const productContext = await buildProjectContext(session.projectId);
 
       const aiTurn = await callAIService<{
         question: string;

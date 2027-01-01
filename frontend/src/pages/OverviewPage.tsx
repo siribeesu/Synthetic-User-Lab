@@ -52,10 +52,6 @@ export function OverviewPage() {
         </div>
       </div>
 
-      <div className="alert alert-info">
-        <strong>Research Integrity Notice:</strong> Synthetic users are AI-simulated personas. They accelerate hypothesis testing and usability discovery, and do not replace real human research participants.
-      </div>
-
       {error && <div className="alert alert-error">{error}</div>}
 
       {loading ? (
